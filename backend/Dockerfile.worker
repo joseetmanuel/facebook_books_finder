@@ -1,0 +1,54 @@
+# ── Stage 1: builder ──────────────────────────────────────────────────────────
+FROM python:3.11-slim AS builder
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt requirements.worker.txt ./
+RUN pip install --no-cache-dir --prefix=/install -r requirements.worker.txt
+
+
+# ── Stage 2: runtime ──────────────────────────────────────────────────────────
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# ffmpeg + ffprobe (necesario para validación post-download)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    libpq5 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Cloud SQL Auth Proxy socket path
+RUN mkdir -p /cloudsql /tmp/downloads
+
+# Copiar paquetes del builder
+COPY --from=builder /install /usr/local
+
+# Copiar código
+COPY . .
+
+# yt-dlp necesita poder escribir su caché; usar /tmp
+ENV YDL_CACHE_DIR=/tmp/yt-dlp-cache
+
+# Usuario no-root
+RUN useradd -m appuser \
+    && chown -R appuser /app /tmp/downloads
+USER appuser
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PORT=8080
+
+EXPOSE 8080
+
+# Worker: sin migraciones (las corre la API), un solo worker
+CMD exec uvicorn worker.main:app \
+        --host 0.0.0.0 \
+        --port ${PORT} \
+        --workers 1 \
+        --loop uvloop \
+        --log-level warning

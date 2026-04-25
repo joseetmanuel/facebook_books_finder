@@ -1,0 +1,171 @@
+<div class="container-fluid py-3">
+  <!-- Tabs: Videos / Books -->
+  <ul class="nav nav-tabs mb-0">
+    <li class="nav-item">
+      <button class="nav-link" [class.active]="activeTab()==='videos'" (click)="activeTab.set('videos')">
+        <i class="bi bi-camera-video me-1"></i>Videos
+        <span class="badge bg-secondary ms-1">{{ videos().length }}</span>
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" [class.active]="activeTab()==='books'" (click)="activeTab.set('books')">
+        <i class="bi bi-book me-1"></i>Libros
+        <span class="badge bg-secondary ms-1">{{ books().length }}</span>
+      </button>
+    </li>
+  </ul>
+
+  <div class="tab-content">
+
+    <!-- ── VIDEOS TAB ─────────────────────────────────────────────── -->
+    @if (activeTab() === 'videos') {
+      <div class="row g-2 mb-3 align-items-center">
+        <!-- Category filter pills -->
+        <div class="col-12 col-md-auto d-flex flex-wrap gap-1">
+          <button class="btn btn-sm"
+                  [class.btn-primary]="activeCategoryId()===null"
+                  [class.btn-outline-secondary]="activeCategoryId()!==null"
+                  (click)="selectCategory(null)">
+            <i class="bi bi-grid me-1"></i>Todo
+          </button>
+          @for (cat of categories(); track cat.id) {
+            <button class="btn btn-sm"
+                    [class.btn-primary]="activeCategoryId()===cat.id"
+                    [class.btn-outline-secondary]="activeCategoryId()!==cat.id"
+                    (click)="selectCategory(cat.id)">
+              <i class="bi {{ cat.icon_class }} me-1"></i>{{ cat.display_name }}
+            </button>
+          }
+        </div>
+        <!-- Search -->
+        <div class="col-12 col-md-3 ms-md-auto">
+          <input type="search" class="form-control form-control-sm search-input"
+                 placeholder="Buscar resumen..."
+                 #searchInput
+                 (input)="onVideoSearch(searchInput.value)">
+        </div>
+      </div>
+
+      @if (loadingVideos() && videos().length === 0) {
+        <div class="text-center py-5">
+          <div class="spinner-border text-primary"></div>
+          <p class="mt-2 text-secondary">Cargando videos...</p>
+        </div>
+      } @else if (videos().length === 0) {
+        <div class="text-center py-5 text-secondary">
+          <i class="bi bi-camera-video-off" style="font-size:3rem;"></i>
+          <p class="mt-2">No hay videos todavía. <a routerLink="/process" class="text-primary">¡Procesa algunos!</a></p>
+        </div>
+      } @else {
+        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-xl-6 g-2">
+          @for (v of videos(); track v.id) {
+            <div class="col">
+              <div class="video-card h-100" (click)="openVideo(v)">
+                <div class="video-thumbnail">
+                  @if (v.signed_url) {
+                    <video [src]="v.signed_url" preload="metadata" muted></video>
+                  } @else {
+                    <i class="bi bi-play-circle"></i>
+                  }
+                </div>
+                <div class="card-body">
+                  <div class="d-flex justify-content-between align-items-start mb-1">
+                    <span class="badge-category">
+                      <i class="bi {{ getCategoryIcon(v.category_id) }} me-1"></i>
+                      {{ getCategoryName(v.category_id) }}
+                    </span>
+                    <span class="text-secondary" style="font-size:0.7rem;">
+                      {{ formatDuration(v.duration_seconds) }}
+                    </span>
+                  </div>
+                  <p class="card-title mb-0" style="
+                    display: -webkit-box;
+                    -webkit-line-clamp: 3;
+                    -webkit-box-orient: vertical;
+                    overflow: hidden;">{{ v.summary }}</p>
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+
+        @if (hasMoreVideos()) {
+          <div class="text-center mt-3">
+            <button class="btn btn-outline-secondary btn-sm" (click)="loadMoreVideos()" [disabled]="loadingVideos()">
+              @if (loadingVideos()) {
+                <span class="spinner-border spinner-border-sm me-1"></span>
+              }
+              Cargar más
+            </button>
+          </div>
+        }
+      }
+    }
+
+    <!-- ── BOOKS TAB ──────────────────────────────────────────────── -->
+    @if (activeTab() === 'books') {
+      <div class="row mb-3">
+        <div class="col-12 col-md-4 ms-md-auto">
+          <input type="search" class="form-control form-control-sm search-input"
+                 placeholder="Buscar título..."
+                 #bookSearch
+                 (input)="bookPage.set(1); books.set([]); loadBooks(bookSearch.value)">
+        </div>
+      </div>
+
+      @if (loadingBooks() && books().length === 0) {
+        <div class="text-center py-5">
+          <div class="spinner-border text-primary"></div>
+        </div>
+      } @else if (books().length === 0) {
+        <div class="text-center py-5 text-secondary">
+          <i class="bi bi-book" style="font-size:3rem;"></i>
+          <p class="mt-2">No hay libros detectados aún.</p>
+        </div>
+      } @else {
+        <div class="table-responsive">
+          <table class="table table-dark table-hover table-sm table-dark-custom">
+            <thead>
+              <tr>
+                <th>Título</th>
+                <th>Autor</th>
+                <th>Amazon</th>
+                <th>Agregado</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (b of books(); track b.id) {
+                <tr>
+                  <td class="fw-semibold">{{ b.title }}</td>
+                  <td class="text-secondary">{{ b.author || '—' }}</td>
+                  <td>
+                    <a [href]="b.amazon_url || amazonSearch(b.title)"
+                       target="_blank" rel="noopener"
+                       class="btn btn-outline-warning btn-sm py-0 px-2">
+                      <i class="bi bi-cart me-1"></i>Amazon
+                    </a>
+                  </td>
+                  <td class="text-secondary small">
+                    {{ b.created_at | date:'d MMM y' }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (hasMoreBooks()) {
+          <div class="text-center mt-2">
+            <button class="btn btn-outline-secondary btn-sm" (click)="loadMoreBooks()" [disabled]="loadingBooks()">
+              Cargar más
+            </button>
+          </div>
+        }
+      }
+    }
+  </div>
+</div>
+
+<!-- Video modal -->
+@if (selectedVideo()) {
+  <app-video-modal [video]="selectedVideo()!" (close)="closeModal()" (delete)="deleteVideo($event)" />
+}

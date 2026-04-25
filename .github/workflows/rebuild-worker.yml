@@ -1,0 +1,124 @@
+name: Rebuild Worker (yt-dlp nightly)
+
+on:
+  schedule:
+    - cron: '0 3 */5 * *'   # Every 5 days at 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      force_deploy:
+        description: 'Deploy even if canary fails'
+        type: boolean
+        default: false
+
+jobs:
+  rebuild:
+    name: Build worker with latest yt-dlp
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      REGION: us-central1
+      IMAGE_BASE: us-central1-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/fbf-images/worker
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.SA_DEPLOY_EMAIL }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+
+      - name: Get latest yt-dlp version
+        id: ytdlp
+        run: |
+          VERSION=$(pip index versions yt-dlp 2>/dev/null | grep -oP '(?<=Available versions: )[^,]+' | head -1 || echo "latest")
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "yt-dlp version: $VERSION"
+
+      - name: Build nightly image
+        uses: docker/build-push-action@v5
+        with:
+          context: backend
+          file: backend/Dockerfile.worker
+          push: true
+          build-args: |
+            YTDLP_VERSION=${{ steps.ytdlp.outputs.version }}
+          tags: |
+            ${{ env.IMAGE_BASE }}:nightly-${{ github.run_id }}
+          cache-from: type=registry,ref=${{ env.IMAGE_BASE }}:latest
+          cache-to: type=inline
+
+      - name: Deploy nightly to Cloud Run (no traffic)
+        run: |
+          gcloud run deploy worker \
+            --image=${{ env.IMAGE_BASE }}:nightly-${{ github.run_id }} \
+            --region=${{ env.REGION }} \
+            --no-traffic \
+            --tag=nightly-${{ github.run_id }} \
+            --project=${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Run canary smoke test against nightly
+        id: canary
+        run: |
+          NIGHTLY_URL=$(gcloud run services describe worker \
+            --region=${{ env.REGION }} \
+            --project=${{ secrets.GCP_PROJECT_ID }} \
+            --format='value(status.traffic[?tag==nightly-${{ github.run_id }}].url)')
+
+          echo "Calling canary on $NIGHTLY_URL"
+          TOKEN=$(gcloud auth print-identity-token \
+            --audiences="$NIGHTLY_URL" \
+            --include-email)
+
+          HTTP_CODE=$(curl -s -o /tmp/canary_response.json -w "%{http_code}" \
+            -X POST "$NIGHTLY_URL/internal/canary" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" \
+            --max-time 300)
+
+          echo "HTTP code: $HTTP_CODE"
+          cat /tmp/canary_response.json
+          echo "http_code=$HTTP_CODE" >> $GITHUB_OUTPUT
+
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "CANARY FAILED with status $HTTP_CODE"
+            exit 1
+          fi
+        continue-on-error: true
+
+      - name: Promote nightly to latest (if canary passed or force)
+        if: steps.canary.outputs.http_code == '200' || github.event.inputs.force_deploy == 'true'
+        run: |
+          # Re-tag nightly as latest
+          gcloud artifacts docker tags add \
+            "${{ env.IMAGE_BASE }}:nightly-${{ github.run_id }}" \
+            "${{ env.IMAGE_BASE }}:latest" \
+            --project=${{ secrets.GCP_PROJECT_ID }}
+
+          # Shift 100% traffic
+          gcloud run services update-traffic worker \
+            --to-latest \
+            --region=${{ env.REGION }} \
+            --project=${{ secrets.GCP_PROJECT_ID }}
+
+          echo "### Worker actualizado" >> $GITHUB_STEP_SUMMARY
+          echo "- **yt-dlp:** ${{ steps.ytdlp.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Imagen:** ${{ env.IMAGE_BASE }}:latest" >> $GITHUB_STEP_SUMMARY
+
+      - name: Abort — keep previous latest if canary failed
+        if: steps.canary.outputs.http_code != '200' && github.event.inputs.force_deploy != 'true'
+        run: |
+          echo "### CANARY FALLIDO — imagen anterior preservada" >> $GITHUB_STEP_SUMMARY
+          echo "- **HTTP code:** ${{ steps.canary.outputs.http_code }}" >> $GITHUB_STEP_SUMMARY
+          echo "Revisar logs del worker para diagnosticar."
+          exit 1

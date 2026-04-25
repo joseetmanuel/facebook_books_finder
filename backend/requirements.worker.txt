@@ -1,0 +1,11 @@
+# ── Hereda todo del backend API ───────────────────────────────────────────────
+-r requirements.txt
+
+# ── Descarga de video ─────────────────────────────────────────────────────────
+yt-dlp==2024.12.13
+
+# ── Inspección de video (ffprobe wrapper) ─────────────────────────────────────
+ffmpeg-python==0.2.0
+
+# ── Utilidades ────────────────────────────────────────────────────────────────
+aiofiles==24.1.0

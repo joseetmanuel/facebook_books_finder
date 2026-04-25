@@ -1,0 +1,122 @@
+<div class="container py-4" style="max-width: 800px;">
+  <h2 class="mb-4"><i class="bi bi-cloud-upload me-2"></i>Procesar Videos</h2>
+
+  <div class="row g-4">
+    <!-- Single URL -->
+    <div class="col-12 col-md-6">
+      <div class="progress-card">
+        <h5 class="mb-3"><i class="bi bi-link-45deg me-2 text-primary"></i>URL Individual</h5>
+        @if (singleError()) {
+          <div class="alert alert-danger py-2 small">{{ singleError() }}</div>
+        }
+        <div class="d-flex gap-2">
+          <input type="url" class="form-control search-input flex-grow-1"
+                 placeholder="https://www.facebook.com/reel/..."
+                 [value]="singleUrl()"
+                 (input)="singleUrl.set($any($event.target).value)"
+                 (keyup.enter)="onSingleSubmit()">
+          <button class="btn btn-primary" [disabled]="singleLoading() || !singleUrl()"
+                  (click)="onSingleSubmit()">
+            @if (singleLoading()) {
+              <span class="spinner-border spinner-border-sm"></span>
+            } @else {
+              <i class="bi bi-send"></i>
+            }
+          </button>
+        </div>
+        <p class="text-secondary small mt-2 mb-0">
+          Soporta: Facebook, TikTok, Instagram, YouTube Shorts, X
+        </p>
+      </div>
+    </div>
+
+    <!-- Batch upload -->
+    <div class="col-12 col-md-6">
+      <div class="progress-card">
+        <h5 class="mb-3"><i class="bi bi-file-text me-2 text-primary"></i>Lote (.txt)</h5>
+        @if (batchError()) {
+          <div class="alert alert-danger py-2 small">{{ batchError() }}</div>
+        }
+        <div class="mb-2">
+          <input type="file" class="form-control search-input" accept=".txt"
+                 (change)="onFileChange($event)">
+        </div>
+        <p class="text-secondary small mb-3">
+          Archivo de texto con una URL por línea (máx. 200)
+        </p>
+        <button class="btn btn-primary w-100" [disabled]="batchLoading() || !batchFile()"
+                (click)="onBatchSubmit()">
+          @if (batchLoading()) {
+            <span class="spinner-border spinner-border-sm me-1"></span>
+            Enviando...
+          } @else {
+            <i class="bi bi-upload me-1"></i>
+            Enviar lote
+            @if (batchFile()) {
+              <span class="ms-1 opacity-75">({{ batchFile()!.name }})</span>
+            }
+          }
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active jobs -->
+  @if (activeJobs().length > 0) {
+    <h4 class="mt-5 mb-3"><i class="bi bi-list-task me-2"></i>Jobs en curso</h4>
+    <div class="d-flex flex-column gap-3">
+      @for (job of activeJobs(); track job.id) {
+        <div class="progress-card">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div>
+              <span class="badge bg-secondary me-2">{{ job.type === 'single' ? 'Individual' : 'Lote' }}</span>
+              <span [class]="statusClass(job.status)">
+                <i class="bi {{ statusIcon(job.status) }} me-1"
+                   [class.spin]="job.status === 'processing'"></i>
+                {{ job.status }}
+              </span>
+            </div>
+            <div class="d-flex gap-2 align-items-center">
+              <span class="text-secondary small">
+                {{ job.completed_items + job.failed_items }} / {{ job.total_items }}
+              </span>
+              @if (!isTerminal(job.status)) {
+                <button class="btn btn-sm btn-outline-danger py-0" (click)="cancelJob(job.id)">
+                  <i class="bi bi-stop-circle"></i>
+                </button>
+              }
+              @if (job.status === 'completed') {
+                <a routerLink="/catalog" class="btn btn-sm btn-outline-success py-0">
+                  <i class="bi bi-eye me-1"></i>Ver
+                </a>
+              }
+            </div>
+          </div>
+          <div class="progress" style="height: 6px; background: #30363d;">
+            <div class="progress-bar"
+                 [class.bg-success]="job.status === 'completed'"
+                 [class.bg-danger]="job.status === 'failed'"
+                 [class.bg-warning]="job.status === 'cancelled'"
+                 [class.progress-bar-striped]="job.status === 'processing'"
+                 [class.progress-bar-animated]="job.status === 'processing'"
+                 [style.width.%]="progressPercent(job)">
+            </div>
+          </div>
+          @if (job.failed_items > 0) {
+            <p class="small text-danger mt-1 mb-0">
+              <i class="bi bi-exclamation-triangle me-1"></i>{{ job.failed_items }} error(es)
+            </p>
+          }
+          <p class="text-secondary small mt-1 mb-0" style="font-size: 0.7rem;">
+            ID: {{ job.id }}
+          </p>
+        </div>
+      }
+    </div>
+  }
+</div>
+
+<style>
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+</style>

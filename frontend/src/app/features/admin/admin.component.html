@@ -1,0 +1,97 @@
+<div class="container py-4" style="max-width: 800px;">
+  <h2 class="mb-4"><i class="bi bi-shield-check me-2"></i>Gestión de Allowlist</h2>
+
+  @if (error()) {
+    <div class="alert alert-danger py-2 small" (click)="error.set(null)" style="cursor:pointer;">
+      <i class="bi bi-exclamation-triangle me-1"></i>{{ error() }}
+    </div>
+  }
+  @if (success()) {
+    <div class="alert alert-success py-2 small">
+      <i class="bi bi-check-circle me-1"></i>{{ success() }}
+    </div>
+  }
+
+  <!-- Add user form -->
+  <div class="progress-card mb-4">
+    <h5 class="mb-3">Agregar usuario</h5>
+    <div class="row g-2">
+      <div class="col-12 col-md-6">
+        <input type="email" class="form-control search-input"
+               placeholder="email@ejemplo.com"
+               [value]="newEmail()"
+               (input)="newEmail.set($any($event.target).value)">
+      </div>
+      <div class="col-6 col-md-3">
+        <select class="form-select search-input"
+                [value]="newRole()"
+                (change)="newRole.set($any($event.target).value)">
+          <option value="user">Usuario</option>
+          <option value="admin">Admin</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-3">
+        <button class="btn btn-primary w-100" [disabled]="addLoading() || !newEmail()"
+                (click)="addUser()">
+          @if (addLoading()) {
+            <span class="spinner-border spinner-border-sm"></span>
+          } @else {
+            <i class="bi bi-person-plus me-1"></i>Agregar
+          }
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Allowlist table -->
+  @if (loading()) {
+    <div class="text-center py-4">
+      <div class="spinner-border text-primary"></div>
+    </div>
+  } @else {
+    <div class="table-responsive">
+      <table class="table table-dark table-hover table-sm table-dark-custom">
+        <thead>
+          <tr>
+            <th>Email</th>
+            <th>Rol</th>
+            <th>Estado</th>
+            <th>Agregado por</th>
+            <th>Fecha</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (u of allowlist(); track u.email) {
+            <tr [class.opacity-50]="!u.is_active">
+              <td>{{ u.email }}</td>
+              <td>
+                <span class="badge"
+                      [class.bg-danger]="u.role === 'admin'"
+                      [class.bg-secondary]="u.role !== 'admin'">
+                  {{ u.role }}
+                </span>
+              </td>
+              <td>
+                @if (u.is_active) {
+                  <span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>Activo</span>
+                } @else {
+                  <span class="text-secondary"><i class="bi bi-slash-circle me-1"></i>Revocado</span>
+                }
+              </td>
+              <td class="text-secondary small">{{ u.added_by_email || '—' }}</td>
+              <td class="text-secondary small">{{ u.added_at | date:'d MMM y' }}</td>
+              <td>
+                @if (u.is_active) {
+                  <button class="btn btn-sm btn-outline-danger py-0 px-2" (click)="revokeUser(u.email)">
+                    <i class="bi bi-person-dash"></i>
+                  </button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>

@@ -1,0 +1,124 @@
+name: Deploy Backend
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'dev'
+        type: choice
+        options: [dev, prod]
+      image_tag:
+        description: 'Image tag to deploy (default: latest)'
+        required: false
+        default: 'latest'
+
+jobs:
+  deploy:
+    name: Deploy API + Worker to Cloud Run
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'prod' }}
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      REGION: us-central1
+      ENVIRONMENT: ${{ github.event.inputs.environment || 'prod' }}
+      IMAGE_TAG: ${{ github.event.inputs.image_tag || github.ref_name }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.SA_DEPLOY_EMAIL }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Run Alembic migrations
+        run: |
+          # Run migrations via Cloud Run Jobs (one-off)
+          gcloud run jobs create alembic-migrate-${{ github.run_id }} \
+            --image=us-central1-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/fbf-images/api:${{ env.IMAGE_TAG }} \
+            --region=${{ env.REGION }} \
+            --service-account=${{ secrets.SA_API_EMAIL }} \
+            --set-cloudsql-instances=${{ secrets.CLOUD_SQL_CONN }} \
+            --set-secrets=DATABASE_URL=DATABASE_URL:latest,GEMINI_API_KEY=GEMINI_API_KEY:latest \
+            --set-env-vars=ENVIRONMENT=${{ env.ENVIRONMENT }} \
+            --command="alembic" \
+            --args="upgrade,head" \
+            --max-retries=1 \
+            --project=${{ secrets.GCP_PROJECT_ID }} || true
+          gcloud run jobs execute alembic-migrate-${{ github.run_id }} \
+            --region=${{ env.REGION }} \
+            --wait \
+            --project=${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Deploy API to Cloud Run
+        run: |
+          gcloud run deploy api \
+            --image=us-central1-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/fbf-images/api:${{ env.IMAGE_TAG }} \
+            --region=${{ env.REGION }} \
+            --service-account=${{ secrets.SA_API_EMAIL }} \
+            --add-cloudsql-instances=${{ secrets.CLOUD_SQL_CONN }} \
+            --set-secrets=DATABASE_URL=DATABASE_URL:latest,GEMINI_API_KEY=GEMINI_API_KEY:latest \
+            --set-env-vars=ENVIRONMENT=${{ env.ENVIRONMENT }},GCS_BUCKET=${{ secrets.GCS_MEDIA_BUCKET }},WORKER_URL=${{ secrets.WORKER_URL }} \
+            --no-traffic \
+            --tag=sha-${{ github.sha }} \
+            --project=${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Smoke test new revision
+        run: |
+          REVISION_URL=$(gcloud run services describe api \
+            --region=${{ env.REGION }} \
+            --project=${{ secrets.GCP_PROJECT_ID }} \
+            --format='value(status.traffic[0].url)' 2>/dev/null || \
+            gcloud run services describe api \
+              --region=${{ env.REGION }} \
+              --project=${{ secrets.GCP_PROJECT_ID }} \
+              --format='value(status.url)')
+          echo "Testing $REVISION_URL/healthz"
+          curl -sf "$REVISION_URL/healthz" || exit 1
+
+      - name: Shift 100% traffic to new revision
+        run: |
+          gcloud run services update-traffic api \
+            --to-latest \
+            --region=${{ env.REGION }} \
+            --project=${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Deploy Worker to Cloud Run
+        run: |
+          gcloud run deploy worker \
+            --image=us-central1-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/fbf-images/worker:${{ env.IMAGE_TAG }} \
+            --region=${{ env.REGION }} \
+            --service-account=${{ secrets.SA_WORKER_EMAIL }} \
+            --add-cloudsql-instances=${{ secrets.CLOUD_SQL_CONN }} \
+            --set-secrets=DATABASE_URL=DATABASE_URL:latest,GEMINI_API_KEY=GEMINI_API_KEY:latest \
+            --set-env-vars=ENVIRONMENT=${{ env.ENVIRONMENT }},GCS_BUCKET=${{ secrets.GCS_MEDIA_BUCKET }} \
+            --no-traffic \
+            --tag=sha-${{ github.sha }} \
+            --project=${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Shift Worker traffic
+        run: |
+          gcloud run services update-traffic worker \
+            --to-latest \
+            --region=${{ env.REGION }} \
+            --project=${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Summary
+        run: |
+          echo "### Deploy completado" >> $GITHUB_STEP_SUMMARY
+          echo "- **Entorno:** ${{ env.ENVIRONMENT }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Tag:** ${{ env.IMAGE_TAG }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **API:** https://api-${{ secrets.GCP_PROJECT_ID }}-uc.a.run.app" >> $GITHUB_STEP_SUMMARY

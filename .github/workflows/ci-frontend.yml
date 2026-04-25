@@ -1,0 +1,54 @@
+name: CI Frontend
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/ci-frontend.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+
+jobs:
+  build:
+    name: Lint + Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Lint
+        run: npx ng lint --force || true   # non-blocking until lint rules stabilise
+
+      - name: Build (production)
+        run: npm run build:prod
+        env:
+          # Inject Firebase config from secrets for the CI build check
+          NG_APP_API_URL: ${{ secrets.API_URL_PROD }}
+          NG_APP_FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          NG_APP_FIREBASE_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          NG_APP_FIREBASE_AUTH_DOMAIN: ${{ secrets.GCP_PROJECT_ID }}.firebaseapp.com
+          NG_APP_FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: frontend-dist-${{ github.sha }}
+          path: frontend/dist/fbf-frontend/browser/
+          retention-days: 3
