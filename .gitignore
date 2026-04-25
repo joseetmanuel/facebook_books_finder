@@ -1,0 +1,61 @@
+# ── Deployment (contiene credenciales hardcodeadas) ───────────────────────────
+deploy/
+
+# ── Archivos de contexto y planificación (internos) ──────────────────────────
+CONTEXT.md
+ARCHITECTURE.md
+BUILD-PLAN.md
+CONTEXTO_DEPLOY.md
+.claude/
+
+# ── Datos sensibles / locales ─────────────────────────────────────────────────
+cookies.txt
+facebook_links.txt
+*.cookies.txt
+.env
+.env.*
+!.env.example
+
+# ── Python ────────────────────────────────────────────────────────────────────
+backend/.venv/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+.Python
+backend/.pytest_cache/
+backend/.coverage
+backend/htmlcov/
+backend/dist/
+backend/build/
+backend/*.egg-info/
+
+# ── Node / Angular ────────────────────────────────────────────────────────────
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+frontend/.cache/
+
+# ── Terraform ─────────────────────────────────────────────────────────────────
+infra/**/.terraform/
+infra/**/terraform.tfstate
+infra/**/terraform.tfstate.backup
+infra/**/.terraform.lock.hcl
+*.tfvars
+!*.tfvars.example
+
+# ── IDEs ──────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ── IA ────────────────────────────────────────────────────────────────────────
+.claude/
